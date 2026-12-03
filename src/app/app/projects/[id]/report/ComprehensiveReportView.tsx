@@ -37,6 +37,7 @@ interface Props {
   extractedRecords: ExtractedDataRecord[];
   appraisalRecords: AppraisalRecord[];
   prismaCounts: PrismaCounts;
+  investigatorName?: string;
 }
 
 export function ComprehensiveReportView({
@@ -48,6 +49,7 @@ export function ComprehensiveReportView({
   extractedRecords,
   appraisalRecords,
   prismaCounts,
+  investigatorName,
 }: Props) {
   const [printAllArticles, setPrintAllArticles] = useState(true);
   const [tableSearch, setTableSearch] = useState("");
@@ -940,7 +942,7 @@ ${includedArticles.map((a, idx) => {
                 Peneliti Utama (Lead Investigator)
               </span>
               <span className="text-[11px] text-[#667085] block mt-12 print:text-black">
-                ( Ibnu Setiawan / Peneliti )
+                ( {investigatorName || "Peneliti Utama"} )
               </span>
             </div>
 

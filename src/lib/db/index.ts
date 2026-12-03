@@ -2724,19 +2724,49 @@ export async function getSynthesisSummary(projectId: string): Promise<SynthesisS
     };
   });
 
-  // Derived research gaps
-  const researchGaps = [
-    {
-      topic: "Ketahanan Kontrol Glikemik Jangka Panjang (> 12 Bulan)",
-      description: "Mayoritas uji klinis digital diabetes yang teridentifikasi memiliki batas masa intervensi maksimum 24-26 minggu. Bukti efektivitas jangka panjang melebihi 1 tahun masih sangat minim.",
-      evidenceNote: "Hanya 0% dari artikel yang dianalisis meneliti durasi follow-up > 52 minggu.",
-    },
-    {
-      topic: "Blinding & Bias Ekspektasi pada Intervensi Berbasis Aplikasi",
-      description: "Hampir seluruh studi digital health merupakan open-label karena sifat intervensi perilaku menyulitkan penyamaran peserta (participant blinding). Diperlukan rancangan sham-app terkontrol.",
-      evidenceNote: "Domain deviasi RoB 2 menandai kekhawatiran metodologis pada sebagian besar studi.",
-    },
-  ];
+  // Dynamically derived research gaps from project distributions & thematic matrix
+  const researchGaps: SynthesisSummary["researchGaps"] = [];
+  const totalExtracted = records.length;
+
+  if (countryDistribution.length > 0 && totalExtracted > 0) {
+    const topCountry = countryDistribution[0];
+    const topPct = Math.round((topCountry.count / totalExtracted) * 100);
+    if (topPct >= 45 && topCountry.country !== "Not Reported") {
+      researchGaps.push({
+        topic: `Dominasi Konteks Geografis (${topCountry.country})`,
+        description: `Sebagian besar studi (${topPct}%) berfokus pada konteks ${topCountry.country}. Diperlukan riset komparatif lintas negara dan budaya untuk menguji generalisasi temuan secara global.`,
+        evidenceNote: `${topCountry.count} dari ${totalExtracted} studi yang diekstrak berasal dari ${topCountry.country}.`,
+      });
+    }
+  }
+
+  if (studyDesignDistribution.length > 0 && totalExtracted > 0) {
+    const topDesign = studyDesignDistribution[0];
+    const designPct = Math.round((topDesign.count / totalExtracted) * 100);
+    researchGaps.push({
+      topic: "Keterbatasan Variasi Desain Metodologi & Studi Longitudinal",
+      description: `Desain penelitian masih didominasi oleh ${topDesign.design} (${designPct}%). Diperlukan lebih banyak studi longitudinal, eksperimental, maupun mixed-methods untuk menguji efek kausalitas jangka panjang.`,
+      evidenceNote: `${topDesign.count} dari ${totalExtracted} studi menggunakan desain ${topDesign.design}.`,
+    });
+  }
+
+  if (thematicMatrix.length > 1) {
+    const sortedThemes = [...thematicMatrix].sort((a, b) => a.articleIds.length - b.articleIds.length);
+    const leastCovered = sortedThemes[0];
+    researchGaps.push({
+      topic: `Tema Kurang Tereksplorasi: ${leastCovered.theme}`,
+      description: `Dibandingkan tema utama lain dalam matriks sintesis, aspek "${leastCovered.theme}" masih memiliki cakupan studi yang lebih sedikit dan berpotensi menjadi fokus riset lanjutan.`,
+      evidenceNote: `Baru dibahas pada ${leastCovered.articleIds.length} studi (${leastCovered.quoteCount} kutipan terkode).`,
+    });
+  }
+
+  if (researchGaps.length === 0) {
+    researchGaps.push({
+      topic: "Standardisasi Instrumen & Replikasi Lintas Konteks",
+      description: "Diperlukan standardisasi instrumen pengukuran serta replikasi empiris pada populasi dan latar geografis yang lebih beragam.",
+      evidenceNote: `Berdasarkan ${projectArticles.length} artikel yang teridentifikasi dalam proyek ini.`,
+    });
+  }
 
   return {
     timelineData,

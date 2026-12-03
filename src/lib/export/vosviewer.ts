@@ -1,5 +1,6 @@
 import { Article } from "../types/research";
 import { ExtractedDataRecord } from "../types/extraction";
+import { decodeHtmlEntities } from "../importers/parsers";
 
 /**
  * Generates an RIS formatted string specifically tailored for VOSviewer
@@ -9,50 +10,30 @@ import { ExtractedDataRecord } from "../types/extraction";
  */
 function extractCleanKeywords(article: Article, rec?: ExtractedDataRecord): string[] {
   const kwSet = new Set<string>();
-  const fullText = `${article.title} ${article.abstract || ""}`.toLowerCase();
+  const fullText = decodeHtmlEntities(`${article.title} ${article.abstract || ""}`).toLowerCase();
 
-  // Systematic topic keywords
-  if (fullText.includes("pedagogik") || fullText.includes("pedagogic") || fullText.includes("kompetensi") || fullText.includes("competence")) {
-    kwSet.add("Pedagogical Competence");
-  }
-  if (fullText.includes("islam") || fullText.includes("religious") || fullText.includes("keagamaan") || fullText.includes("pai")) {
-    kwSet.add("Islamic Religious Education");
-  }
-  if (fullText.includes("nonformal") || fullText.includes("non-formal") || fullText.includes("non formal")) {
-    kwSet.add("Non-Formal Education");
-  }
-  if (fullText.includes("tpq") || fullText.includes("tpa") || fullText.includes("quran") || fullText.includes("qur'an")) {
-    kwSet.add("TPQ (Taman Pendidikan Al-Qur'an)");
-  }
-  if (fullText.includes("madrasah") || fullText.includes("madin") || fullText.includes("diniyah")) {
-    kwSet.add("Madrasah Diniyah Takmiliyah");
-  }
-  if (fullText.includes("pesantren") || fullText.includes("santri") || fullText.includes("boarding school")) {
-    kwSet.add("Pondok Pesantren");
-  }
-  if (fullText.includes("guru") || fullText.includes("teacher") || fullText.includes("pendidik") || fullText.includes("educator")) {
-    kwSet.add("Teacher Professionalism");
-  }
-  if (fullText.includes("ustadz") || fullText.includes("ustaz") || fullText.includes("ustadzah")) {
-    kwSet.add("Ustadz Identity");
-  }
-  if (fullText.includes("kesejahteraan") || fullText.includes("welfare") || fullText.includes("honor") || fullText.includes("insentif") || fullText.includes("gaji")) {
-    kwSet.add("Teacher Welfare");
-  }
-  if (fullText.includes("sertifikasi") || fullText.includes("certification") || fullText.includes("regulasi") || fullText.includes("kebijakan")) {
-    kwSet.add("Certification & Policy");
-  }
-  if (fullText.includes("tantangan") || fullText.includes("challenge") || fullText.includes("hambatan") || fullText.includes("masalah")) {
-    kwSet.add("Systemic Challenges");
-  }
-  if (fullText.includes("adaptasi") || fullText.includes("adaptation") || fullText.includes("strategi") || fullText.includes("strategy")) {
-    kwSet.add("Pedagogical Adaptation");
-  }
-  if (fullText.includes("kurikulum") || fullText.includes("curriculum")) {
-    kwSet.add("Curriculum Development");
-  }
-  if (fullText.includes("indonesia")) {
-    kwSet.add("Indonesia");
+  const keywordRules: Array<[string[], string]> = [
+    [["halal awareness", "kesadaran halal"], "Halal Awareness"],
+    [["halal literacy", "literasi halal"], "Halal Literacy"],
+    [["halal knowledge", "pengetahuan halal"], "Halal Knowledge"],
+    [["purchase intention", "niat beli", "minat beli"], "Purchase Intention"],
+    [["purchase decision", "keputusan pembelian", "buying behavior"], "Purchase Decision"],
+    [["religios", "religius"], "Religiosity"],
+    [["halal certification", "sertifikasi halal", "halal label", "halal logo"], "Halal Certification"],
+    [["brand trust", "brand image", "kepercayaan merek"], "Brand Trust"],
+    [["social media", "media sosial", "influencer", "e-wom"], "Social Media"],
+    [["gen z", "generation z", "generasi z", "youth", "mahasiswa"], "Generation Z"],
+    [["islamic education", "pendidikan islam", "literacy", "education"], "Islamic Education"],
+    [["pedagogik", "pedagogic", "kompetensi", "competence"], "Pedagogical Competence"],
+    [["kurikulum", "curriculum"], "Curriculum Development"],
+    [["indonesia"], "Indonesia"],
+    [["malaysia"], "Malaysia"],
+  ];
+
+  for (const [terms, label] of keywordRules) {
+    if (terms.some((t) => fullText.includes(t))) {
+      kwSet.add(label);
+    }
   }
 
   // Study design from extraction record
@@ -112,18 +93,19 @@ export function generateVosviewerRis(
     const lines: string[] = [];
 
     lines.push("TY  - JOUR");
-    lines.push(`TI  - ${art.title || "Untitled"}`);
+    lines.push(`TI  - ${decodeHtmlEntities(art.title) || "Untitled"}`);
 
     // Split authors into separate AU lines
-    const authorList = parseAuthors(art.authors);
+    const authorList = parseAuthors(decodeHtmlEntities(art.authors));
 
     for (const author of authorList) {
       lines.push(`AU  - ${author}`);
     }
 
     if (art.journal) {
-      lines.push(`JO  - ${art.journal}`);
-      lines.push(`T2  - ${art.journal}`);
+      const cleanJournal = decodeHtmlEntities(art.journal);
+      lines.push(`JO  - ${cleanJournal}`);
+      lines.push(`T2  - ${cleanJournal}`);
     }
 
     if (art.publicationYear) {
@@ -138,7 +120,7 @@ export function generateVosviewerRis(
 
     // Abstract for text mining and keyword extraction in VOSviewer
     if (art.abstract) {
-      lines.push(`AB  - ${art.abstract.replace(/\r?\n/g, " ")}`);
+      lines.push(`AB  - ${decodeHtmlEntities(art.abstract).replace(/\r?\n/g, " ")}`);
     }
 
     // Add keywords from clean topic extraction
@@ -194,7 +176,7 @@ export function generateVosviewerCsv(
     if (rec?.values.country) derivedKeywords.push(String(rec.values.country));
     if (rec?.values.intervention_detail) derivedKeywords.push(String(rec.values.intervention_detail));
 
-    const clean = (val: any) => `"${String(val || "").replace(/"/g, '""')}"`;
+    const clean = (val: any) => `"${decodeHtmlEntities(String(val || "")).replace(/"/g, '""')}"`;
 
     return [
       clean(art.id),
@@ -237,9 +219,9 @@ export function generateVosviewerBibtex(
 
     const lines: string[] = [
       `@article{${key},`,
-      `  title = {${art.title || "Untitled"}},`,
-      `  author = {${(art.authors || "Anonymous").replace(/;/g, " and ")}},`,
-      `  journal = {${art.journal || "Journal of Evidence Synthesis"}},`,
+      `  title = {${decodeHtmlEntities(art.title) || "Untitled"}},`,
+      `  author = {${decodeHtmlEntities(art.authors || "Anonymous").replace(/;/g, " and ")}},`,
+      `  journal = {${decodeHtmlEntities(art.journal || "Journal of Evidence Synthesis")}},`,
       `  year = {${art.publicationYear || 2024}},`,
     ];
 

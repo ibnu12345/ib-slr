@@ -11,6 +11,7 @@ import {
   getProjectPrismaCounts,
 } from "../../../../../lib/db";
 import { ComprehensiveReportView } from "./ComprehensiveReportView";
+import { getCurrentSession } from "../../../../../lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,7 @@ export default async function ComprehensiveReportPage({ params }: Props) {
     extractedRecords,
     appraisalRecords,
     prismaCounts,
+    session,
   ] = await Promise.all([
     getProtocolByProjectId(id),
     getCriteriaByProjectId(id),
@@ -39,6 +41,7 @@ export default async function ComprehensiveReportPage({ params }: Props) {
     getExtractedDataRecords(id),
     getAppraisalRecords(id),
     getProjectPrismaCounts(id),
+    getCurrentSession(),
   ]);
 
   return (
@@ -52,6 +55,7 @@ export default async function ComprehensiveReportPage({ params }: Props) {
         extractedRecords={extractedRecords}
         appraisalRecords={appraisalRecords}
         prismaCounts={prismaCounts}
+        investigatorName={session?.fullName || session?.email}
       />
     </div>
   );
