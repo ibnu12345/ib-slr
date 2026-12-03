@@ -57,12 +57,12 @@ export async function evaluateArticleRiskOfBias(
         const hasSampling =
           lowerText.includes("purposive") ||
           lowerText.includes("informan") ||
-          lowerText.includes("guru") ||
-          lowerText.includes("ustadz") ||
+          lowerText.includes("responden") ||
+          lowerText.includes("sample") ||
           lowerText.includes("sampel");
         judgment = hasSampling ? "low_risk" : "some_concerns";
         notes = hasSampling
-          ? "Strategi pemilihan subjek/informan relevan dengan fokus kajian fenomena pendidikan keagamaan non-formal."
+          ? "Strategi pemilihan subjek/informan relevan dengan fokus kajian empiris penelitian."
           : "Kriteria seleksi partisipan diuraikan secara ringkas dalam teks naskah.";
         evidenceQuote = `Kajian subjek: ${article.title.slice(0, 100)}`;
       } else if (key.includes("analysis") || key.includes("rigor")) {
@@ -82,7 +82,7 @@ export async function evaluateArticleRiskOfBias(
           : "Analisis deskriptif empiris.";
       } else {
         judgment = "low_risk";
-        notes = "Temuan memberikan kontribusi konseptual yang jelas terhadap pemahaman tantangan guru/ustadz non-formal.";
+        notes = "Temuan memberikan kontribusi konseptual dan empiris yang jelas terhadap fokus tinjauan sistematis.";
         evidenceQuote = article.abstract ? article.abstract.slice(-180) : article.title;
       }
     }

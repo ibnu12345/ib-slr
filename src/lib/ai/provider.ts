@@ -45,8 +45,31 @@ export class DeterministicAcademicAIProvider implements AIProvider {
 
       if (crit.criterionType === "exclusion") {
         // Check if article triggers this exclusion criterion
-        // Look for common exclusion markers
         if (
+          (critDescLower.includes("systematic review") ||
+            critDescLower.includes("literature review") ||
+            critDescLower.includes("meta-analysis") ||
+            critDescLower.includes("bibliometric") ||
+            critDescLower.includes("tinjauan pustaka") ||
+            critDescLower.includes("sekunder")) &&
+          (lowerText.includes("systematic literature review") ||
+            lowerText.includes("systematic review") ||
+            lowerText.includes("scoping review") ||
+            lowerText.includes("bibliometric analysis") ||
+            lowerText.includes("meta-analysis"))
+        ) {
+          matched = true;
+          matchedEvidence = "Artikel merupakan studi tinjauan sekunder (Systematic/Scoping/Bibliometric Review), bukan studi empiris primer.";
+          excludeCount++;
+        } else if (
+          critDescLower.includes("non-muslim") &&
+          lowerText.includes("non-muslim") &&
+          !lowerText.includes("muslim")
+        ) {
+          matched = true;
+          matchedEvidence = "Populasi berfokus pada responden non-Muslim.";
+          excludeCount++;
+        } else if (
           critDescLower.includes("type 1") &&
           (lowerText.includes("type 1 diabetes") || lowerText.includes("t1d"))
         ) {
@@ -74,8 +97,16 @@ export class DeterministicAcademicAIProvider implements AIProvider {
             matched = false;
           }
         } else {
-          // Check keywords
-          matched = false;
+          // Generic phrase check for custom exclusion criteria
+          const exclPhrases = this.extractKeyPhrases(crit.description);
+          const hit = exclPhrases.find((p) => p.length >= 5 && lowerText.includes(p.toLowerCase()));
+          if (hit) {
+            matched = true;
+            matchedEvidence = `Terdeteksi indikasi kriteria eksklusi ("${hit}") dalam teks artikel.`;
+            excludeCount++;
+          } else {
+            matched = false;
+          }
         }
 
         evaluations.push({
@@ -391,75 +422,27 @@ export class DeterministicAcademicAIProvider implements AIProvider {
         }
       }
 
-      // Setting types in Islamic / general education
-      if (lowerText.includes("tpq") || lowerText.includes("tpa") || lowerText.includes("taman pendidikan al-qur'an")) {
-        const match = this.findVerbatimSentence(fullText, "tpq") || this.findVerbatimSentence(fullText, "tpa");
-        return {
-          fieldKey: field.key,
-          value: "Taman Pendidikan Al-Qur'an (TPQ/TPA), Indonesia",
-          verbatimQuote: match ? match.sentence : "Lembaga non-formal TPQ",
-          pageNumber: match?.pageNumber || 1,
-          sectionName: "Setting",
-          confidenceRating: "high",
-          isFound: true,
-        };
-      }
-      if (lowerText.includes("madrasah diniyah") || lowerText.includes("madin")) {
-        const match = this.findVerbatimSentence(fullText, "madrasah diniyah");
-        return {
-          fieldKey: field.key,
-          value: "Madrasah Diniyah Takmiliyah (Madin), Indonesia",
-          verbatimQuote: match ? match.sentence : "Madrasah Diniyah",
-          pageNumber: match?.pageNumber || 1,
-          sectionName: "Setting",
-          confidenceRating: "high",
-          isFound: true,
-        };
-      }
-      if (lowerText.includes("pesantren") || lowerText.includes("boarding school")) {
-        const match = this.findVerbatimSentence(fullText, "pesantren");
-        return {
-          fieldKey: field.key,
-          value: "Pondok Pesantren / Islamic Boarding School",
-          verbatimQuote: match ? match.sentence : "Pondok Pesantren",
-          pageNumber: match?.pageNumber || 1,
-          sectionName: "Setting",
-          confidenceRating: "high",
-          isFound: true,
-        };
-      }
-      if (lowerText.includes("majelis taklim")) {
-        const match = this.findVerbatimSentence(fullText, "majelis taklim");
-        return {
-          fieldKey: field.key,
-          value: "Majelis Taklim / Komunitas Keagamaan",
-          verbatimQuote: match ? match.sentence : "Majelis Taklim",
-          pageNumber: match?.pageNumber || 1,
-          sectionName: "Setting",
-          confidenceRating: "high",
-          isFound: true,
-        };
-      }
-
       return {
         fieldKey: field.key,
-        value: "Indonesia (Lembaga Pendidikan Non-Formal)",
+        value: "Not Reported",
         verbatimQuote: title,
         pageNumber: 1,
         sectionName: "Context",
-        confidenceRating: "moderate",
-        isFound: true,
+        confidenceRating: "low",
+        isFound: false,
+        rationale: "Lokasi atau negara tidak disebutkan secara eksplisit dalam abstrak/teks.",
       };
     }
 
     // 4. Intervention / Research Focus
     if (key.includes("intervention") || key.includes("fokus") || key.includes("program")) {
-      // Look for competence, challenges, pedagogy, or program mentioned in text
+      // Look for key intervention/exposure/topic terms mentioned in text
       const focusKeywords = [
+        "halal awareness", "halal literacy", "halal knowledge", "halal certification", "purchase intention",
         "kompetensi pedagogik", "pedagogical competence", "profesionalisme", "professionalism",
-        "pelatihan", "training", "kesejahteraan", "welfare", "sertifikasi", "certification",
-        "metode pembelajaran", "teaching method", "kurikulum", "curriculum", "adaptasi", "adaptation",
-        "tantangan", "challenges", "manajemen", "management"
+        "pelatihan", "training", "sertifikasi", "certification",
+        "metode pembelajaran", "teaching method", "kurikulum", "curriculum", "literacy", "literasi",
+        "tantangan", "challenges", "manajemen", "management", "intervention", "intervensi"
       ];
 
       for (const kw of focusKeywords) {
@@ -468,7 +451,7 @@ export class DeterministicAcademicAIProvider implements AIProvider {
           if (match) {
             return {
               fieldKey: field.key,
-              value: `Fokus/Intervensi: ${match.sentence.slice(0, 120)}...`,
+              value: match.sentence.slice(0, 140),
               verbatimQuote: match.sentence,
               pageNumber: match.pageNumber,
               sectionName: match.section || "Focus / Intervention",
@@ -480,10 +463,10 @@ export class DeterministicAcademicAIProvider implements AIProvider {
         }
       }
 
-      // Fallback from title
+      // Fallback from title without hardcoded domain prefix
       return {
         fieldKey: field.key,
-        value: `Kajian tantangan dan profil pengajar: ${title.slice(0, 100)}`,
+        value: title.slice(0, 120),
         verbatimQuote: title,
         pageNumber: 1,
         sectionName: "Title / Aims",

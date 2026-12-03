@@ -95,13 +95,13 @@ export function PublicationStudio({
         citation: `${art.authors.split(";")[0]} et al. (${art.publicationYear || "N/A"})`,
         title: art.title,
         journal: art.journal || "N/A",
-        design: rec?.values.study_design || "Parallel RCT",
+        design: rec?.values.study_design || "Not Reported",
         sampleSize: rec?.values.sample_size || "N/A",
         country: rec?.values.country || "Not Reported",
-        intervention: rec?.values.intervention_detail || "Digital Health App",
-        comparator: rec?.values.comparator_detail || "Usual Care / Leaflets",
-        primaryOutcome: rec?.values.primary_outcome || "Change in HbA1c",
-        followUp: rec?.values.follow_up_duration || "24 weeks",
+        intervention: rec?.values.intervention_detail || "Not Reported",
+        comparator: rec?.values.comparator_detail || "N/A",
+        primaryOutcome: rec?.values.primary_outcome || "Not Reported",
+        followUp: rec?.values.follow_up_duration || "N/A",
       };
     });
   }, [articles, extractedRecords]);
@@ -176,14 +176,16 @@ export function PublicationStudio({
       ]);
     }
 
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
+    const csvString = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csvString], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute("download", `IB-SLR_${selectedTableType}_${project.id}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const handleSaveManuscript = async () => {

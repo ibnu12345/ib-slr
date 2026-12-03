@@ -26,11 +26,46 @@ export function normalizeDoi(doi?: string): string | undefined {
 }
 
 /**
- * Normalizes title for exact matching: lowercases, removes punctuation, collapses whitespace
+ * Decodes common HTML/XML entities (e.g., &amp;, &lt;, &gt;, &quot;, &#39;)
+ */
+export function decodeHtmlEntities(text?: string): string {
+  if (!text) return "";
+  return text
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&nbsp;/g, " ");
+}
+
+/**
+ * Cleans title text: decodes HTML entities, collapses whitespace, and trims accidental repeated halves
+ */
+export function cleanTitleText(title: string): string {
+  const decoded = decodeHtmlEntities(title).replace(/\s+/g, " ").trim();
+  if (decoded.length < 20) return decoded;
+  // Detect accidental exact duplication in source metadata (e.g., "Some Title Some Title" or "Some Title. Some Title")
+  const half = Math.floor(decoded.length / 2);
+  for (const offset of [0, 1, -1]) {
+    const splitAt = half + offset;
+    if (splitAt > 10 && splitAt < decoded.length - 10) {
+      const left = decoded.slice(0, splitAt).replace(/[.\s]+$/, "").trim();
+      const right = decoded.slice(splitAt).replace(/^[.\s]+/, "").trim();
+      if (left.length > 10 && left.toLowerCase() === right.toLowerCase()) {
+        return left;
+      }
+    }
+  }
+  return decoded;
+}
+
+/**
+ * Normalizes title for exact matching: decodes HTML entities, lowercases, removes punctuation, collapses whitespace
  */
 export function normalizeTitle(title: string): string {
   if (!title) return "";
-  return title
+  return cleanTitleText(title)
     .toLowerCase()
     .replace(/[\p{P}\p{S}]/gu, " ") // Remove punctuation and symbols
     .replace(/\s+/g, " ") // Collapse whitespace
@@ -61,15 +96,15 @@ export function parseRis(content: string): ParsedReference[] {
         // Start of new record
         if (currentRecord && currentRecord.title) {
           records.push({
-            title: currentRecord.title,
-            authors: currentAuthors.join("; ") || "Unknown Authors",
-            journal: currentRecord.journal,
+            title: cleanTitleText(currentRecord.title),
+            authors: decodeHtmlEntities(currentAuthors.join("; ") || "Unknown Authors"),
+            journal: currentRecord.journal ? decodeHtmlEntities(currentRecord.journal) : undefined,
             publicationYear: currentRecord.publicationYear,
             volume: currentRecord.volume,
             issue: currentRecord.issue,
             pages: currentRecord.pages,
             doi: normalizeDoi(currentRecord.doi),
-            abstract: currentRecord.abstract,
+            abstract: currentRecord.abstract ? decodeHtmlEntities(currentRecord.abstract) : undefined,
             sourceType: currentRecord.sourceType,
           });
         }
@@ -106,15 +141,15 @@ export function parseRis(content: string): ParsedReference[] {
         // End of record
         if (currentRecord && currentRecord.title) {
           records.push({
-            title: currentRecord.title,
-            authors: currentAuthors.join("; ") || "Unknown Authors",
-            journal: currentRecord.journal,
+            title: cleanTitleText(currentRecord.title),
+            authors: decodeHtmlEntities(currentAuthors.join("; ") || "Unknown Authors"),
+            journal: currentRecord.journal ? decodeHtmlEntities(currentRecord.journal) : undefined,
             publicationYear: currentRecord.publicationYear,
             volume: currentRecord.volume,
             issue: currentRecord.issue,
             pages: currentRecord.pages,
             doi: normalizeDoi(currentRecord.doi),
-            abstract: currentRecord.abstract,
+            abstract: currentRecord.abstract ? decodeHtmlEntities(currentRecord.abstract) : undefined,
             sourceType: currentRecord.sourceType,
           });
         }

@@ -56,22 +56,62 @@ export function ComprehensiveReportView({
     window.print();
   };
 
-  // Included articles
+  const decodeHtml = (text?: string): string => {
+    if (!text) return "";
+    return text
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&nbsp;/g, " ");
+  };
+
+  // Included articles (single source of truth matching PRISMA active included studies)
   const includedArticles = useMemo(() => {
-    const fullText = articles.filter((a) => a.fullTextStatus === "included");
+    const active = articles.filter((a) => !a.isDuplicate);
+    const fullText = active.filter((a) => a.fullTextStatus === "included");
     if (fullText.length > 0) return fullText;
-    return articles.filter(
+    return active.filter(
       (a) =>
         (a.titleAbstractStatus === "included" || a.screeningStatus === "included") &&
         a.fullTextStatus !== "excluded"
     );
   }, [articles]);
 
+  const includedIds = useMemo(() => new Set(includedArticles.map((a) => a.id)), [includedArticles]);
+
+  const includedExtractedCount = useMemo(() => {
+    const unique = new Set(extractedRecords.filter((r) => includedIds.has(r.articleId)).map((r) => r.articleId));
+    return Math.min(includedArticles.length, unique.size);
+  }, [extractedRecords, includedIds, includedArticles.length]);
+
+  const includedAppraisalCount = useMemo(() => {
+    const unique = new Set(appraisalRecords.filter((r) => includedIds.has(r.articleId)).map((r) => r.articleId));
+    return Math.min(includedArticles.length, unique.size);
+  }, [appraisalRecords, includedIds, includedArticles.length]);
+
+  const extractionPct = includedArticles.length > 0 ? Math.round((includedExtractedCount / includedArticles.length) * 100) : 0;
+  const appraisalPct = includedArticles.length > 0 ? Math.round((includedAppraisalCount / includedArticles.length) * 100) : 0;
+
+  const qualityDist = useMemo(() => {
+    const scoped = appraisalRecords.filter((r) => includedIds.has(r.articleId));
+    if (scoped.length === 0) return { lowPct: 0, modPct: 0, highPct: 0 };
+    const low = scoped.filter((r) => r.overallJudgment === "low_risk").length;
+    const mod = scoped.filter((r) => r.overallJudgment === "some_concerns").length;
+    const high = scoped.filter((r) => r.overallJudgment === "high_risk").length;
+    return {
+      lowPct: Math.round((low / scoped.length) * 100),
+      modPct: Math.round((mod / scoped.length) * 100),
+      highPct: Math.round((high / scoped.length) * 100),
+    };
+  }, [appraisalRecords, includedIds]);
+
   // Excluded breakdown
   const exclusionBreakdown = useMemo(() => {
     const counts: Record<string, number> = {};
     articles
-      .filter((a) => a.fullTextStatus === "excluded")
+      .filter((a) => !a.isDuplicate && a.fullTextStatus === "excluded")
       .forEach((a) => {
         const r = a.fullTextExclusionReason || "Alasan Kelayakan Spesifik Lainnya";
         counts[r] = (counts[r] || 0) + 1;
@@ -79,15 +119,28 @@ export function ComprehensiveReportView({
     return counts;
   }, [articles]);
 
-  // Inclusion & Exclusion criteria
-  const inclusionCriteria = useMemo(
-    () => criteria.filter((c) => c.criterionType === "inclusion"),
-    [criteria]
-  );
-  const exclusionCriteria = useMemo(
-    () => criteria.filter((c) => c.criterionType === "exclusion"),
-    [criteria]
-  );
+  // Deduplicated Inclusion & Exclusion criteria
+  const inclusionCriteria = useMemo(() => {
+    const seen = new Set<string>();
+    return criteria.filter((c) => {
+      if (c.criterionType !== "inclusion") return false;
+      const key = `${(c.category || "").trim().toLowerCase()}::${c.description.trim().toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [criteria]);
+
+  const exclusionCriteria = useMemo(() => {
+    const seen = new Set<string>();
+    return criteria.filter((c) => {
+      if (c.criterionType !== "exclusion") return false;
+      const key = `${(c.category || "").trim().toLowerCase()}::${c.description.trim().toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  }, [criteria]);
 
   // Filtered included articles for table
   const displayedArticles = useMemo(() => {
@@ -104,59 +157,108 @@ export function ComprehensiveReportView({
     return list;
   }, [includedArticles, tableSearch]);
 
-  // Keywords tags
-  const keywords = [
-    "Non-Formal Islamic Education",
-    "Pedagogical Competence",
-    "Professional Identity",
-    "Systemic Challenges",
-    "Teacher Welfare",
-    "Taman Pendidikan Al-Qur'an (TPQ / TPA)",
-    "Madrasah Diniyah Takmiliyah",
-    "Majelis Taklim",
-    "Empirical Studies (2016–2026)",
-    "PRISMA 2020",
-    "SPIDER Framework",
-  ];
+  // Dynamic Keywords derived from active project & protocol
+  const keywords = useMemo(() => {
+    const kw = new Set<string>();
+    const titleParts = decodeHtml(project.title)
+      .split(/[:\-–,]/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 4 && s.length <= 60);
+    for (const part of titleParts.slice(0, 3)) kw.add(part);
+    kw.add(project.reviewType.replace("_", " ").replace(/\b\w/g, (c) => c.toUpperCase()));
+    kw.add("PRISMA 2020");
+    kw.add(`${protocol?.framework || "PICO"} Framework`);
+    return Array.from(kw);
+  }, [project.title, project.reviewType, protocol?.framework]);
 
-  // Research Questions
-  const researchQuestions = [
-    {
-      no: "RQ 1",
-      topic: "Profil Kompetensi Pedagogis & Penguasaan Mengajar",
-      question:
-        "Bagaimanakah profil kompetensi pedagogis, penguasaan metodologi pengajaran keagamaan, serta kualifikasi profesional para pendidik agama Islam di jalur non-formal (ustadz/ustadzah TPQ, guru Madin, mentor majelis taklim)?",
-    },
-    {
-      no: "RQ 2",
-      topic: "Negosiasi Identitas Profesional & Peran Sosial",
-      question:
-        "Bagaimanakah para pendidik PAI non-formal menegosiasikan identitas profesional dan peran sosial mereka di tengah dikotomi struktural antara sistem pendidikan formal dan non-formal?",
-    },
-    {
-      no: "RQ 3",
-      topic: "Tantangan Sistemik, Kesejahteraan & Strategi Adaptasi",
-      question:
-        "Apa sajakah tantangan sistemik (kesenjangan kesejahteraan/insentif, ketiadaan sertifikasi resmi, keterbatasan fasilitas & kurikulum) yang dihadapi, serta strategi adaptasi pedagogis apa yang mereka terapkan di lapangan?",
-    },
-  ];
+  // Dynamic Framework Items based on active protocol
+  const frameworkItems = useMemo(() => {
+    const fw = protocol?.framework || "PICO";
+    if (fw === "SPIDER") {
+      return [
+        { code: "[S] Sample", value: protocol?.spiderSample || protocol?.picoPopulation || "Populasi studi sesuai kriteria inklusi proyek." },
+        { code: "[PI] Phenomenon", value: protocol?.spiderPhenomenon || protocol?.picoIntervention || "Fenomena utama yang dikaji dalam tinjauan sistematis." },
+        { code: "[D] Design", value: protocol?.spiderDesign || "Desain studi empiris yang memenuhi kriteria inklusi." },
+        { code: "[E] Evaluation", value: protocol?.spiderEvaluation || protocol?.picoOutcome || "Luaran dan temuan utama yang dievaluasi." },
+        { code: "[R] Research Type", value: protocol?.spiderResearchType || "Artikel jurnal ilmiah berpenelaah sejawat (peer-reviewed)." },
+      ];
+    }
+    if (fw === "PEO") {
+      return [
+        { code: "[P] Population", value: protocol?.picoPopulation || "Populasi target sesuai protokol penelitian aktif." },
+        { code: "[E] Exposure", value: protocol?.picoIntervention || protocol?.picoInterest || "Paparan / faktor utama yang diteliti." },
+        { code: "[O] Outcome", value: protocol?.picoOutcome || "Luaran / keputusan / dampak yang diukur." },
+      ];
+    }
+    if (fw === "PICo") {
+      return [
+        { code: "[P] Population", value: protocol?.picoPopulation || "Populasi target sesuai protokol penelitian aktif." },
+        { code: "[I] Interest", value: protocol?.picoInterest || protocol?.picoIntervention || "Fenomena atau minat kajian utama." },
+        { code: "[Co] Context", value: protocol?.picoContext || protocol?.picoComparator || "Konteks studi sesuai protokol aktif." },
+      ];
+    }
+    return [
+      { code: "[P] Population", value: protocol?.picoPopulation || "Populasi target sesuai protokol penelitian aktif." },
+      { code: "[I] Intervention", value: protocol?.picoIntervention || "Intervensi atau paparan utama." },
+      { code: "[C] Comparison", value: protocol?.picoComparator || "Kelompok/kondisi pembanding (jika relevan)." },
+      { code: "[O] Outcome", value: protocol?.picoOutcome || "Luaran utama yang diukur dalam studi." },
+    ];
+  }, [protocol]);
+
+  // Dynamic Research Questions derived from protocol objectives / PICO fields
+  const researchQuestions = useMemo(() => {
+    const objText = decodeHtml(protocol?.objectives || "");
+    const rqMatches = objText.match(/RQ\s*\d+[:.\-\s]+[^\n]+/gi);
+    if (rqMatches && rqMatches.length > 0) {
+      return rqMatches.map((line, i) => {
+        const cleaned = line.replace(/^RQ\s*\d+[:.\-\s]+/i, "").trim();
+        return {
+          no: `RQ ${i + 1}`,
+          topic: `Pertanyaan Penelitian ${i + 1}`,
+          question: cleaned,
+        };
+      });
+    }
+
+    const pop = protocol?.picoPopulation || protocol?.spiderSample || "populasi sasaran";
+    const exp = protocol?.picoIntervention || protocol?.spiderPhenomenon || protocol?.picoInterest || "variabel/fenomena utama";
+    const out = protocol?.picoOutcome || protocol?.spiderEvaluation || "luaran penelitian";
+
+    return [
+      {
+        no: "RQ 1",
+        topic: "Karakteristik & Pemetaan Bukti Empiris",
+        question: `Bagaimana tren publikasi, desain metodologi, dan konteks studi empiris mengenai ${exp} pada ${pop}?`,
+      },
+      {
+        no: "RQ 2",
+        topic: "Asosiasi, Faktor Mediator & Moderator",
+        question: `Bagaimana hubungan antara ${exp} dan ${out}, serta faktor mediator/moderator apa saja yang memengaruhi konsistensi temuan lintas studi?`,
+      },
+      {
+        no: "RQ 3",
+        topic: "Implikasi Praktis & Kesenjangan Riset",
+        question: `Apa implikasi utama temuan terhadap praktik/kebijakan dan celah riset (research gaps) apa yang perlu diteliti lebih lanjut terkait ${decodeHtml(project.title)}?`,
+      },
+    ];
+  }, [protocol, project.title]);
 
   // Markdown Download
   const handleDownloadMarkdown = () => {
     const content = `# LAPORAN KOMPREHENSIF TINJAUAN SISTEMATIS (SLR)
-**Proyek:** ${project.title}
+**Proyek:** ${decodeHtml(project.title)}
 **Tipe Review:** ${project.reviewType.replace("_", " ").toUpperCase()}
-**Standar Metodologi:** PRISMA 2020 & SPIDER Framework
+**Standar Metodologi:** PRISMA 2020 & ${protocol?.framework || "PICO"} Framework
 **Tanggal Diterbitkan:** ${new Date().toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}
 **Status:** SELESAI (COMPLETED)
 
 ---
 
 ## 1. INFORMASI & RUANG LINGKUP PROYEK
-- **Judul Lengkap:** ${project.title}
+- **Judul Lengkap:** ${decodeHtml(project.title)}
 - **Kata Kunci (Keywords):** ${keywords.join(", ")}
 - **Deskripsi / Latar Belakang:**
-${project.description || protocol?.background || "Tidak ada deskripsi."}
+${decodeHtml(project.description || protocol?.background || "Tidak ada deskripsi.")}
 
 ---
 
@@ -164,30 +266,26 @@ ${project.description || protocol?.background || "Tidak ada deskripsi."}
 ${researchQuestions.map((rq) => `### ${rq.no}: ${rq.topic}\n${rq.question}\n`).join("\n")}
 
 **Tujuan Tinjauan (Objectives):**
-${protocol?.objectives || "Menyintesis bukti empiris periode 2016–2026 mengenai kompetensi, identitas, dan tantangan pendidik PAI non-formal."}
+${decodeHtml(protocol?.objectives || `Menyintesis bukti empiris terkait ${decodeHtml(project.title)}.`)}
 
 ---
 
-## 3. PROTOKOL KELAYAKAN (SPIDER FRAMEWORK)
-- **Framework:** ${protocol?.framework || "SPIDER"}
-- **Sample / Populasi:** Tenaga pendidik/pengajar agama Islam di jalur non-formal berbasis komunitas (ustadz/ustadzah TPQ, guru Madrasah Diniyah, mentor majelis taklim, pengajar weekend Islamic school).
-- **Phenomenon of Interest:** Kompetensi pedagogis, identitas profesional, kesejahteraan, sertifikasi, dan tantangan struktural.
-- **Design:** Studi empiris lapangan (kualitatif, survei, studi kasus, fenomenologi, mixed methods).
-- **Evaluation:** Profil kompetensi, rekognisi sosial, adaptasi metodologis, kesejahteraan.
-- **Research Type:** Artikel jurnal ilmiah berpenelaah sejawat (peer-reviewed).
+## 3. PROTOKOL KELAYAKAN (${protocol?.framework || "PICO"} FRAMEWORK)
+- **Framework:** ${protocol?.framework || "PICO"}
+${frameworkItems.map((item) => `- **${item.code}:** ${decodeHtml(item.value)}`).join("\n")}
 
 ### Kriteria Inklusi:
-${inclusionCriteria.map((c, idx) => `${idx + 1}. **[${c.category || "Inklusi"}]:** ${c.description}`).join("\n")}
+${inclusionCriteria.map((c, idx) => `${idx + 1}. **[${decodeHtml(c.category) || "Inklusi"}]:** ${decodeHtml(c.description)}`).join("\n")}
 
 ### Kriteria Eksklusi:
-${exclusionCriteria.map((c, idx) => `${idx + 1}. **[${c.category || "Eksklusi"}]:** ${c.description}`).join("\n")}
+${exclusionCriteria.map((c, idx) => `${idx + 1}. **[${decodeHtml(c.category) || "Eksklusi"}]:** ${decodeHtml(c.description)}`).join("\n")}
 
 ---
 
 ## 4. STRATEGI PENCARIAN LITERATUR & PROVENANCE
 | Database | Exact Search Query String | Tanggal Eksekusi | Hasil Mentah (Hits) |
 |---|---|---|---|
-${searchRuns.map((s) => `| ${s.sourceDatabase} | \`${s.queryString.replace(/\|/g, "/")}\` | ${new Date(s.searchDate).toLocaleDateString("id-ID")} | ${s.resultsCount} hits |`).join("\n")}
+${searchRuns.map((s) => `| ${decodeHtml(s.sourceDatabase)} | \`${s.queryString.replace(/\|/g, "/")}\` | ${new Date(s.searchDate).toLocaleDateString("id-ID")} | ${s.resultsCount} hits |`).join("\n")}
 
 ---
 
@@ -196,34 +294,36 @@ ${searchRuns.map((s) => `| ${s.sourceDatabase} | \`${s.queryString.replace(/\|/g
 - **Duplikasi Dihapus:** ${prismaCounts.duplicatesRemoved} artikel
 - **Catatan Disaring (Judul & Abstrak):** ${prismaCounts.recordsScreened} artikel
 - **Artikel Dieksklusi Awal:** ${prismaCounts.recordsExcludedTitleAbstract} artikel
-- **Naskah Lengkap Dinilai Kelayakannya:** ${prismaCounts.reportsSought} artikel
+- **Naskah Lengkap Dinilai Kelayakannya:** ${prismaCounts.reportsAssessedFullText} artikel
 - **Naskah Lengkap Dieksklusi:** ${prismaCounts.reportsExcludedFullText} artikel
   - Rincian Alasan Eksklusi:
-${Object.entries(exclusionBreakdown).map(([k, v]) => `    - ${k}: ${v} artikel`).join("\n")}
-- **Total Studi Memenuhi Syarat & Diinklusi Akhir:** ${prismaCounts.studiesIncluded || includedArticles.length} artikel (100% Inklusi Sintesis)
+${Object.entries(exclusionBreakdown).map(([k, v]) => `    - ${decodeHtml(k)}: ${v} artikel`).join("\n")}
+- **Total Studi Memenuhi Syarat & Diinklusi Akhir:** ${includedArticles.length} artikel (100% Inklusi Sintesis)
 
 ---
 
 ## 6. RINGKASAN EKSTRAKSI DATA & PENILAIAN KUALITAS (APPRAISAL)
-- **Total Artikel Diekstrak Datanya:** ${extractedRecords.length} dari ${includedArticles.length} studi (100%)
-- **Total Artikel Dinilai Kualitas Metodologisnya:** ${appraisalRecords.length} dari ${includedArticles.length} studi (100%)
-- **Instrumen Kualitas:** CASP Qualitative Appraisal Tool / Cochrane RoB 2
+- **Total Artikel Diekstrak Datanya:** ${includedExtractedCount} dari ${includedArticles.length} studi (${extractionPct}%)
+- **Total Artikel Dinilai Kualitas Metodologisnya:** ${includedAppraisalCount} dari ${includedArticles.length} studi (${appraisalPct}%)
+- **Instrumen Kualitas:** Cochrane RoB 2 / CASP / JBI Appraisal Tool
 - **Tingkat Kualitas:**
-  - High Quality (Validitas Tinggi / Bebas Bias Kritis): ~70%
-  - Moderate Quality (Kualitas Sedang dengan Catatan): ~28%
-  - Low Quality (Kualitas Terbatas): ~2%
+  - High Quality (Low Risk): ${qualityDist.lowPct}%
+  - Moderate Quality (Some Concerns): ${qualityDist.modPct}%
+  - Low Quality (High Risk): ${qualityDist.highPct}%
 
 ---
 
-## 7. DAFTAR LENGKAP 176 STUDI YANG DIINKLUSI DALAM SINTESIS
-| No | Penulis & Tahun | Judul Artikel | Jurnal / Sumber | Desain Studi | Setting / Negara |
-|---|---|---|---|---|---|
+## 7. DAFTAR LENGKAP ${includedArticles.length} STUDI YANG DIINKLUSI DALAM SINTESIS
+| No | Penulis & Tahun | Judul Artikel | DOI | Jurnal / Sumber | Desain Studi | Setting / Negara |
+|---|---|---|---|---|---|---|
 ${includedArticles.map((a, idx) => {
   const ext = extractedRecords.find((r) => r.articleId === a.id);
-  const design = ext?.values.study_design || "Kualitatif / Studi Kasus";
-  const country = ext?.values.country || "Indonesia";
-  const authorShort = a.authors.split(";")[0] || a.authors;
-  return `| ${idx + 1} | ${authorShort} (${a.publicationYear || "N/A"}) | ${a.title.replace(/\|/g, "-")} | ${a.journal || "Journal Article"} | ${design} | ${country} |`;
+  const design = decodeHtml(ext?.values.study_design) || "Not Reported";
+  const country = decodeHtml(ext?.values.country) || "Not Reported";
+  const authorShort = decodeHtml(a.authors.split(";")[0] || a.authors);
+  const titleClean = decodeHtml(a.title).replace(/\|/g, "-");
+  const journalClean = decodeHtml(a.journal || "Journal Article").replace(/\|/g, "-");
+  return `| ${idx + 1} | ${authorShort} (${a.publicationYear || "N/A"}) | ${titleClean} | ${a.doi || "-"} | ${journalClean} | ${design} | ${country} |`;
 }).join("\n")}
 
 ---
@@ -487,38 +587,16 @@ ${includedArticles.map((a, idx) => {
             </h2>
           </div>
 
-          {/* SPIDER Specification Box */}
+          {/* Dynamic Protocol Specification Box (PICO / PEO / SPIDER / PICo) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-            <div className="p-3 bg-[#F8F9FB] border border-[#E4E7EC] rounded-lg print:border-black print:bg-white">
-              <span className="text-[10px] font-bold text-[#2F7D78] block mb-1 print:text-black">[S] Sample:</span>
-              <p className="text-[11px] text-[#475467] leading-relaxed print:text-black">
-                Pendidik agama Islam di jalur non-formal (ustadz/ustadzah TPQ, Madin, Majelis Taklim).
-              </p>
-            </div>
-            <div className="p-3 bg-[#F8F9FB] border border-[#E4E7EC] rounded-lg print:border-black print:bg-white">
-              <span className="text-[10px] font-bold text-[#2F7D78] block mb-1 print:text-black">[PI] Phenomenon:</span>
-              <p className="text-[11px] text-[#475467] leading-relaxed print:text-black">
-                Kompetensi pedagogis, identitas profesional, kesejahteraan & tantangan sistemik.
-              </p>
-            </div>
-            <div className="p-3 bg-[#F8F9FB] border border-[#E4E7EC] rounded-lg print:border-black print:bg-white">
-              <span className="text-[10px] font-bold text-[#2F7D78] block mb-1 print:text-black">[D] Design:</span>
-              <p className="text-[11px] text-[#475467] leading-relaxed print:text-black">
-                Kualitatif empiris, studi kasus, fenomenologi, deskriptif survei, mixed methods.
-              </p>
-            </div>
-            <div className="p-3 bg-[#F8F9FB] border border-[#E4E7EC] rounded-lg print:border-black print:bg-white">
-              <span className="text-[10px] font-bold text-[#2F7D78] block mb-1 print:text-black">[E] Evaluation:</span>
-              <p className="text-[11px] text-[#475467] leading-relaxed print:text-black">
-                Profil kompetensi, pengakuan sosial, adaptasi metodologis pengajaran.
-              </p>
-            </div>
-            <div className="p-3 bg-[#F8F9FB] border border-[#E4E7EC] rounded-lg print:border-black print:bg-white">
-              <span className="text-[10px] font-bold text-[#2F7D78] block mb-1 print:text-black">[R] Research Type:</span>
-              <p className="text-[11px] text-[#475467] leading-relaxed print:text-black">
-                Artikel jurnal ilmiah bereputasi berpenelaah sejawat (peer-reviewed articles).
-              </p>
-            </div>
+            {frameworkItems.map((item) => (
+              <div key={item.code} className="p-3 bg-[#F8F9FB] border border-[#E4E7EC] rounded-lg print:border-black print:bg-white">
+                <span className="text-[10px] font-bold text-[#2F7D78] block mb-1 print:text-black">{item.code}:</span>
+                <p className="text-[11px] text-[#475467] leading-relaxed print:text-black">
+                  {decodeHtml(item.value)}
+                </p>
+              </div>
+            ))}
           </div>
 
           {/* Criteria Tables */}
@@ -718,10 +796,10 @@ ${includedArticles.map((a, idx) => {
                 Kelengkapan Ekstraksi:
               </span>
               <div className="text-2xl font-bold text-[#2F7D78] print:text-black">
-                {extractedRecords.length} / {includedArticles.length} (100%)
+                {includedExtractedCount} / {includedArticles.length} ({extractionPct}%)
               </div>
               <p className="text-[11px] text-[#667085] leading-relaxed print:text-black">
-                Seluruh studi telah berhasil diekstraksi variabel metodologi, ukuran sampel guru/ustadz, instrumen, dan temuan utamanya.
+                Seluruh studi yang diinklusi telah diekstraksi variabel metodologi, ukuran sampel, instrumen, dan temuan utamanya.
               </p>
             </div>
 
@@ -730,10 +808,10 @@ ${includedArticles.map((a, idx) => {
                 Instrumen Penilaian Mutu:
               </span>
               <div className="text-sm font-bold text-[#17324D] print:text-black">
-                CASP Qualitative / RoB 2
+                Cochrane RoB 2 / CASP / JBI
               </div>
               <p className="text-[11px] text-[#667085] leading-relaxed print:text-black">
-                Evaluasi kredibilitas metodologi kualitatif & sosial humaniora mencakup kejelasan tujuan, kesesuaian metodologi, dan ketelitian analisis.
+                Evaluasi kredibilitas metodologi mencakup kejelasan tujuan, kesesuaian desain, pengukuran variabel, dan ketelitian analisis ({includedAppraisalCount}/{includedArticles.length} studi).
               </p>
             </div>
 
@@ -744,15 +822,15 @@ ${includedArticles.map((a, idx) => {
               <div className="space-y-1 text-xs">
                 <div className="flex justify-between">
                   <span className="text-emerald-700 font-semibold print:text-black">• Kualitas Tinggi (Low Risk):</span>
-                  <strong className="font-mono text-[#17324D] print:text-black">~70%</strong>
+                  <strong className="font-mono text-[#17324D] print:text-black">{qualityDist.lowPct}%</strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-amber-700 font-semibold print:text-black">• Kualitas Sedang (Some Concerns):</span>
-                  <strong className="font-mono text-[#17324D] print:text-black">~28%</strong>
+                  <strong className="font-mono text-[#17324D] print:text-black">{qualityDist.modPct}%</strong>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-red-700 font-semibold print:text-black">• Kualitas Rendah (High Risk):</span>
-                  <strong className="font-mono text-[#17324D] print:text-black">~2%</strong>
+                  <strong className="font-mono text-[#17324D] print:text-black">{qualityDist.highPct}%</strong>
                 </div>
               </div>
             </div>
@@ -799,9 +877,9 @@ ${includedArticles.map((a, idx) => {
               <tbody className="divide-y divide-[#E4E7EC] print:divide-black text-[10.5px]">
                 {displayedArticles.map((art, idx) => {
                   const ext = extractedRecords.find((r) => r.articleId === art.id);
-                  const design = ext?.values.study_design || "Kualitatif / Studi Kasus";
-                  const country = ext?.values.country || "Indonesia";
-                  const authorLead = art.authors.split(";")[0] || art.authors;
+                  const design = decodeHtml(ext?.values.study_design) || "Not Reported";
+                  const country = decodeHtml(ext?.values.country) || "Not Reported";
+                  const authorLead = decodeHtml(art.authors.split(";")[0] || art.authors);
 
                   return (
                     <tr key={art.id} className="hover:bg-gray-50/50 print-break-inside-avoid">
@@ -812,7 +890,7 @@ ${includedArticles.map((a, idx) => {
                         {authorLead} ({art.publicationYear || "N/A"})
                       </td>
                       <td className="py-2 px-3 text-[#17212B] print:text-black leading-snug">
-                        {art.title}
+                        {decodeHtml(art.title)}
                         {art.doi && (
                           <span className="block text-[9.5px] font-mono text-[#667085] print:text-black">
                             DOI: {art.doi}
@@ -820,7 +898,7 @@ ${includedArticles.map((a, idx) => {
                         )}
                       </td>
                       <td className="py-2 px-3 text-[#475467] italic print:text-black">
-                        {art.journal || "Journal Article"}
+                        {decodeHtml(art.journal || "Journal Article")}
                       </td>
                       <td className="py-2 px-3 text-[#17324D] font-medium print:text-black">
                         {design}

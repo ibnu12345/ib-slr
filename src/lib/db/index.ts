@@ -1651,11 +1651,24 @@ export async function lockProtocol(
   return proto;
 }
 
+function criterionSignature(c: Pick<EligibilityCriterion, "criterionType" | "category" | "description">): string {
+  return `${c.criterionType}::${(c.category || "").trim().toLowerCase()}::${c.description.trim().toLowerCase()}`;
+}
+
 export async function getCriteriaByProjectId(projectId: string): Promise<EligibilityCriterion[]> {
   await syncFromSupabase();
   const db = getDb();
   const id = resolveProjectId(projectId);
-  return db.eligibilityCriteria.filter((c) => c.projectId === id || c.projectId === projectId).sort((a, b) => a.sortOrder - b.sortOrder);
+  const raw = db.eligibilityCriteria
+    .filter((c) => c.projectId === id || c.projectId === projectId)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  const seen = new Set<string>();
+  return raw.filter((c) => {
+    const sig = criterionSignature(c);
+    if (seen.has(sig)) return false;
+    seen.add(sig);
+    return true;
+  });
 }
 
 export async function saveCriterion(
@@ -1665,9 +1678,17 @@ export async function saveCriterion(
 ): Promise<EligibilityCriterion> {
   await syncFromSupabase();
   const db = getDb();
-  const index = db.eligibilityCriteria.findIndex((c) => c.id === criterion.id);
+  const sig = criterionSignature(criterion);
+  const index = db.eligibilityCriteria.findIndex(
+    (c) =>
+      c.id === criterion.id ||
+      (c.projectId === criterion.projectId && criterionSignature(c) === sig)
+  );
   if (index >= 0) {
-    db.eligibilityCriteria[index] = criterion;
+    db.eligibilityCriteria[index] = {
+      ...criterion,
+      id: db.eligibilityCriteria[index].id,
+    };
   } else {
     db.eligibilityCriteria.push(criterion);
   }
@@ -2287,9 +2308,10 @@ export async function getProjectPrismaCounts(projectId: string): Promise<PrismaC
   const db = getDb();
   const id = resolveProjectId(projectId);
   const events = db.prismaEvents.filter((e) => e.projectId === id || e.projectId === projectId);
-  const articles = await getArticlesByProjectId(projectId);
+  // Include duplicate articles so PRISMA accurately reports Records Identified and Duplicates Removed
+  const allProjectArticles = db.articles.filter((a) => a.projectId === id || a.projectId === projectId);
 
-  return calculatePrismaCounts(events, articles);
+  return calculatePrismaCounts(events, allProjectArticles);
 }
 
 // =====================================================================

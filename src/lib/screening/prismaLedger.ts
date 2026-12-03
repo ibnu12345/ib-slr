@@ -129,11 +129,25 @@ export function calculatePrismaCounts(
   }
 
   // Studies Included in review:
-  // Strictly PRISMA 2020: Studies Included = Reports Assessed for Full Text - Reports Excluded at Full Text
-  const studiesIncluded = Math.min(
+  // If Stage 2 full-text decisions exist, use the exact count of fullTextStatus === "included"
+  // so PRISMA matches Extraction, Appraisal, Synthesis, Publication, and Report (single source of truth).
+  const fullTextIncludedCount = activeArticles.filter((a) => a.fullTextStatus === "included").length;
+  const fallbackIncludedCount = activeArticles.filter(
+    (a) =>
+      (a.titleAbstractStatus === "included" || a.screeningStatus === "included") &&
+      a.fullTextStatus !== "excluded"
+  ).length;
+
+  const prismaDerivedIncluded = Math.min(
     reportsAssessed,
     Math.max(0, reportsAssessed - reportsExcludedFullText)
   );
+  const studiesIncluded =
+    fullTextIncludedCount > 0
+      ? Math.min(reportsAssessed, fullTextIncludedCount)
+      : fallbackIncludedCount > 0
+      ? Math.min(prismaDerivedIncluded, fallbackIncludedCount)
+      : prismaDerivedIncluded;
 
   return {
     recordsIdentified: totalArticles,
