@@ -46,45 +46,54 @@ export class DeterministicAcademicAIProvider implements AIProvider {
       if (crit.criterionType === "exclusion") {
         // Check if article triggers this exclusion criterion
         if (
-          (critDescLower.includes("systematic review") ||
-            critDescLower.includes("literature review") ||
-            critDescLower.includes("meta-analysis") ||
-            critDescLower.includes("bibliometric") ||
-            critDescLower.includes("tinjauan pustaka") ||
-            critDescLower.includes("sekunder")) &&
-          (lowerText.includes("systematic literature review") ||
+          critDescLower.includes("systematic review") ||
+          critDescLower.includes("literature review") ||
+          critDescLower.includes("meta-analysis") ||
+          critDescLower.includes("bibliometric") ||
+          critDescLower.includes("tinjauan pustaka") ||
+          critDescLower.includes("sekunder")
+        ) {
+          if (
+            lowerText.includes("systematic literature review") ||
             lowerText.includes("systematic review") ||
             lowerText.includes("scoping review") ||
             lowerText.includes("bibliometric analysis") ||
-            lowerText.includes("meta-analysis"))
-        ) {
-          matched = true;
-          matchedEvidence = "Artikel merupakan studi tinjauan sekunder (Systematic/Scoping/Bibliometric Review), bukan studi empiris primer.";
-          excludeCount++;
-        } else if (
-          critDescLower.includes("non-muslim") &&
-          lowerText.includes("non-muslim") &&
-          !lowerText.includes("muslim")
-        ) {
-          matched = true;
-          matchedEvidence = "Populasi berfokus pada responden non-Muslim.";
-          excludeCount++;
-        } else if (
-          critDescLower.includes("type 1") &&
-          (lowerText.includes("type 1 diabetes") || lowerText.includes("t1d"))
-        ) {
-          matched = true;
-          matchedEvidence = "Artikel menyebutkan pasien Type 1 Diabetes";
-          excludeCount++;
-        } else if (
-          critDescLower.includes("observational") &&
-          (lowerText.includes("observational study") || lowerText.includes("cohort")) &&
-          !lowerText.includes("randomized controlled trial") &&
-          !lowerText.includes("rct")
-        ) {
-          matched = true;
-          matchedEvidence = "Desain studi merupakan studi observasional non-acak";
-          excludeCount++;
+            lowerText.includes("meta-analysis")
+          ) {
+            matched = true;
+            matchedEvidence = "Artikel merupakan studi tinjauan sekunder (Systematic/Scoping/Bibliometric Review), bukan studi empiris primer.";
+            excludeCount++;
+          } else {
+            matched = false;
+          }
+        } else if (critDescLower.includes("non-muslim")) {
+          if (lowerText.includes("non-muslim") && !lowerText.includes("muslim")) {
+            matched = true;
+            matchedEvidence = "Populasi berfokus pada responden non-Muslim.";
+            excludeCount++;
+          } else {
+            matched = false;
+          }
+        } else if (critDescLower.includes("type 1")) {
+          if (lowerText.includes("type 1 diabetes") || lowerText.includes("t1d")) {
+            matched = true;
+            matchedEvidence = "Artikel menyebutkan pasien Type 1 Diabetes";
+            excludeCount++;
+          } else {
+            matched = false;
+          }
+        } else if (critDescLower.includes("observational")) {
+          if (
+            (lowerText.includes("observational study") || lowerText.includes("cohort")) &&
+            !lowerText.includes("randomized controlled trial") &&
+            !lowerText.includes("rct")
+          ) {
+            matched = true;
+            matchedEvidence = "Desain studi merupakan studi observasional non-acak";
+            excludeCount++;
+          } else {
+            matched = false;
+          }
         } else if (
           critDescLower.includes("pediatric") ||
           critDescLower.includes("children")

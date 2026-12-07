@@ -994,11 +994,11 @@ export function triggerDebouncedSupabaseSave(data: DatabaseSchema) {
         console.warn("Supabase debounced sync warning:", err);
       });
     }
-  }, 1200);
+  }, 2500);
 }
 
 let lastSupabaseSync = 0;
-const SYNC_DEBOUNCE_MS = 15000;
+const SYNC_DEBOUNCE_MS = 30000;
 
 export async function syncFromSupabase(force = false): Promise<void> {
   if (!isSupabaseConfigured()) return;
@@ -1006,7 +1006,7 @@ export async function syncFromSupabase(force = false): Promise<void> {
   if (force || now - lastSupabaseSync > SYNC_DEBOUNCE_MS) {
     lastSupabaseSync = now;
     try {
-      const remote = await loadStateFromSupabase();
+      const remote = await loadStateFromSupabase(memoryDb);
       if (remote) {
         memoryDb = {
           ...getInitialDatabase(),
