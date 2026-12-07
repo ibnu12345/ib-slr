@@ -61,7 +61,11 @@ function hashPayload(payload: unknown): string {
   return crypto.createHash("sha1").update(JSON.stringify(payload)).digest("hex");
 }
 
-function groupByProject(items: any[] | undefined, projectIds: Set<string>): Record<string, any[]> {
+function groupByProject(
+  items: any[] | undefined,
+  projectIds: Set<string>,
+  articleProjectMap?: Map<string, string>
+): Record<string, any[]> {
   const grouped: Record<string, any[]> = {};
   for (const pid of projectIds) {
     grouped[pid] = [];
@@ -69,7 +73,10 @@ function groupByProject(items: any[] | undefined, projectIds: Set<string>): Reco
   if (!Array.isArray(items)) return grouped;
 
   for (const item of items) {
-    const pid = item?.projectId || "_unassigned";
+    const pid =
+      item?.projectId ||
+      (item?.articleId && articleProjectMap?.get(item.articleId)) ||
+      "_unassigned";
     if (!grouped[pid]) grouped[pid] = [];
     grouped[pid].push(item);
   }
@@ -112,8 +119,17 @@ function buildSlices(data: DatabaseSchema): Record<string, unknown> {
     Array.isArray(data.projects) ? data.projects.map((p) => p.id).filter(Boolean) : []
   );
 
+  const articleProjectMap = new Map<string, string>();
+  if (Array.isArray(data.articles)) {
+    for (const art of data.articles) {
+      if (art?.id && art?.projectId) {
+        articleProjectMap.set(art.id, art.projectId);
+      }
+    }
+  }
+
   for (const { prefix, field } of SHARD_PREFIXES) {
-    const grouped = groupByProject(data[field] as any[], projectIds);
+    const grouped = groupByProject(data[field] as any[], projectIds, articleProjectMap);
     for (const [pid, items] of Object.entries(grouped)) {
       slices[`${prefix}${pid}`] = items;
     }
@@ -214,6 +230,20 @@ export async function loadStateFromSupabase(
           auditLogs: [],
         };
 
+    // Build articleId -> projectId map from existing + fetched articles so legacy AI suggestions map cleanly
+    const articleProjectMap = new Map<string, string>();
+    const addArticlesToMap = (arr: any[]) => {
+      for (const art of arr) {
+        if (art?.id && art?.projectId) articleProjectMap.set(art.id, art.projectId);
+      }
+    };
+    if (Array.isArray(merged.articles)) addArticlesToMap(merged.articles);
+    for (const row of fetchedRows) {
+      if (row.key.startsWith("articles_") && Array.isArray(row.payload)) {
+        addArticlesToMap(row.payload);
+      }
+    }
+
     for (const row of fetchedRows) {
       lastLoadedUpdatedAt[row.key] = row.updated_at;
       lastSyncedHashes[row.key] = hashPayload(row.payload);
@@ -232,8 +262,17 @@ export async function loadStateFromSupabase(
       if (shardDef && Array.isArray(row.payload)) {
         const pid = row.key.slice(shardDef.prefix.length);
         const existing: any[] = Array.isArray(merged[shardDef.field]) ? merged[shardDef.field] : [];
-        const withoutProject = existing.filter((item) => (item?.projectId || "_unassigned") !== pid);
-        merged[shardDef.field] = [...withoutProject, ...row.payload];
+        const withoutProject = existing.filter(
+          (item) =>
+            (item?.projectId ||
+              (item?.articleId && articleProjectMap.get(item.articleId)) ||
+              "_unassigned") !== pid
+        );
+        const normalizedPayload =
+          pid !== "_unassigned"
+            ? row.payload.map((item) => (item?.projectId ? item : { ...item, projectId: pid }))
+            : row.payload;
+        merged[shardDef.field] = [...withoutProject, ...normalizedPayload];
       }
     }
 

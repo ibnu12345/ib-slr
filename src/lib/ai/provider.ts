@@ -198,6 +198,7 @@ export class DeterministicAcademicAIProvider implements AIProvider {
 
     return {
       id: `ai-scr-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      projectId: article.projectId,
       articleId: article.id,
       recommendation,
       confidenceRating: excludeCount > 0 ? "high" : includeMatchCount >= 2 ? "high" : "moderate",

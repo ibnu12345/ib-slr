@@ -20,6 +20,7 @@ export interface CriterionEvaluation {
 
 export interface AIScreeningSuggestion {
   id: string;
+  projectId?: string;
   articleId: string;
   recommendation: "include" | "exclude" | "unclear";
   confidenceRating: AIConfidenceRating;

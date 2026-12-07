@@ -2509,14 +2509,20 @@ export async function saveAIScreeningSuggestion(
   suggestion: AIScreeningSuggestion
 ): Promise<AIScreeningSuggestion> {
   const db = getDb();
-  const index = db.aiScreeningSuggestions.findIndex((s) => s.articleId === suggestion.articleId);
+  const enriched: AIScreeningSuggestion = suggestion.projectId
+    ? suggestion
+    : {
+        ...suggestion,
+        projectId: db.articles.find((a) => a.id === suggestion.articleId)?.projectId,
+      };
+  const index = db.aiScreeningSuggestions.findIndex((s) => s.articleId === enriched.articleId);
   if (index >= 0) {
-    db.aiScreeningSuggestions[index] = suggestion;
+    db.aiScreeningSuggestions[index] = enriched;
   } else {
-    db.aiScreeningSuggestions.push(suggestion);
+    db.aiScreeningSuggestions.push(enriched);
   }
   saveDb(db);
-  return suggestion;
+  return enriched;
 }
 
 // =====================================================================
